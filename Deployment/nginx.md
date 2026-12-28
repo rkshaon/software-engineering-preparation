@@ -1,232 +1,199 @@
-# nginx
+# NGINX
 
-## nginx Overview
-- NGINX (pronounced “engine-x”) is an open-source web server known for its speed, flexibility, and reliability.
-- It was created in 2004 by Igor Sysoev to address the C10K problem (simultaneously managing 10,000 client connections).
-- NGINX efficiently handles large numbers of simultaneous connections with low memory usage.
+## Overview
 
-## Main Features of NGINX
+NGINX (pronounced “engine-x”) is an open-source web server known for its performance, flexibility, and reliability. It can serve static files, act as a reverse proxy, distribute traffic across upstream servers, cache responses, and terminate TLS connections.
 
-### Web Server
-- NGINX excels in performance and efficiency.
-- Unlike other servers that use a thread or process per connection, NGINX uses an event-driven architecture.
-- This allows it to serve more clients with fewer resources, making it advantageous for high-traffic sites.
+## Main features
 
-### Reverse Proxy
-- NGINX can act as a reverse proxy, forwarding client requests to appropriate backend servers.
-- It efficiently distributes traffic, caches content, and provides protection against DDoS attacks.
+### Web server
+NGINX serves static content efficiently using an event-driven architecture.
 
-### Load Balancer
-- NGINX offers robust load balancing capabilities.
-- It distributes network traffic across multiple servers to optimize resource usage and prevent server overload.
+### Reverse proxy
+NGINX forwards client requests to application servers, allowing public traffic to enter through standard HTTP/HTTPS ports while application processes listen on private ports.
 
-### HTTP Caching
-- NGINX can cache HTTP responses locally, improving response times and reducing load on origin servers.
+### Load balancer
+NGINX can distribute requests across multiple upstream application servers.
 
-### SSL & TLS Support
-- NGINX handles secure communication between clients and servers.
-- It can terminate or initiate SSL/TLS connections, offloading processing from application servers.
+### HTTP caching
+NGINX can cache eligible responses to reduce repeated work by upstream applications.
 
-## Installation Steps (on Ubuntu)
+### SSL/TLS termination
+NGINX can handle HTTPS connections and forward requests to an application over a private network.
 
-### Install NGINX
-Run the following command to install NGINX.
+## Install NGINX on Ubuntu
+
+Update package information and install NGINX:
+
 ```bash
-sudo apt-get update
-sudo apt-get install nginx
+sudo apt update
+sudo apt install -y nginx
 ```
 
-or
-```bash
-sudo apt-get install -y nginx
-```
+Check the service:
 
-### Adjust Firewall Rules
-If you have a firewall enabled, allow HTTP and HTTPS traffic.
-```bash
-sudo ufw allow 'Nginx HTTP'
-sudo ufw allow 'Nginx HTTPS'
-```
-
-### Check Web Server Status
-Confirm that NGINX is running.
 ```bash
 sudo systemctl status nginx
 ```
 
-### Set Up Server Blocks (Recommended)
-- Configure NGINX to serve multiple websites (server blocks)
-    - Create configuration files in `/etc/nginx/sites-available/`.
-    - Enable the desired server blocks using symbolic links in `/etc/nginx/sites-enabled/`.
-
-## Configure Multiple Node.js Applications with NGINX Reverse Proxy
-
-NGINX can serve multiple Node.js applications from one VPS. Each application listens on its own local port, while NGINX listens on the public HTTP/HTTPS ports and routes requests to the correct application based on the requested domain name.
-
-### Example application and port mapping
-
-The following example uses three applications hosted on the same VPS:
-
-| Domain | Application port |
-| --- | ---: |
-| `bikkhato.rkshaon.info` | `3000` |
-| `best-computer.rkshaon.info` | `3001` |
-| `aivt.rkshaon.info` | `3002` |
-
-**Important:** A port can be used by only one process at a time on the same IP address. Do not assign AIVT to port `3000` or `3001` while those ports are already used by the other applications. Configure AIVT to listen on an unused port such as `3002`, and make the NGINX `proxy_pass` target match that port.
-
-### Prerequisites
-
-1. Point each domain's DNS A record to the VPS public IP address. Configure an AAAA record only if the VPS is correctly reachable over IPv6.
-2. Make sure each application is running and listening on its assigned port.
-3. Allow inbound HTTP and HTTPS traffic in the VPS firewall and any provider-level firewall.
-
-Check which processes are listening on the application ports:
+Enable NGINX to start automatically at boot if it is not already enabled:
 
 ```bash
-sudo ss -ltnp | grep -E ':3000|:3001|:3002'
+sudo systemctl enable --now nginx
 ```
 
-Test each application locally. A response such as `200`, `301`, or an application-specific `404` confirms that an HTTP service answered; investigate connection errors before configuring the proxy.
+## Configure the firewall
+
+If UFW is enabled, allow HTTP and HTTPS traffic:
 
 ```bash
-curl -I http://127.0.0.1:3000
-curl -I http://127.0.0.1:3001
-curl -I http://127.0.0.1:3002
+sudo ufw allow 'Nginx Full'
 ```
 
-### Create an NGINX server block
-
-Create a separate configuration file for each domain under `/etc/nginx/sites-available/`. For example, create the AIVT configuration:
+Check the firewall status and rules:
 
 ```bash
-sudo nano /etc/nginx/sites-available/aivt.rkshaon.info
+sudo ufw status
 ```
 
-Add the following HTTP-only reverse proxy configuration. It intentionally contains no SSL directives; SSL will be configured later with Certbot.
+Also check any firewall provided by your VPS host or cloud provider.
 
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
+## Understand NGINX site configuration
 
-    server_name aivt.rkshaon.info;
-    client_max_body_size 20M;
+On a standard Ubuntu installation, NGINX commonly uses:
 
-    access_log /var/log/nginx/aivt.access.log;
-    error_log /var/log/nginx/aivt.error.log;
+- `/etc/nginx/nginx.conf` — main NGINX configuration.
+- `/etc/nginx/sites-available/` — site configuration files stored on the server.
+- `/etc/nginx/sites-enabled/` — symbolic links to the sites that NGINX should load.
+- `/var/log/nginx/` — default location for access and error logs.
 
-    location / {
-        proxy_pass http://127.0.0.1:3002;
-        proxy_http_version 1.1;
+Create one configuration file per domain or application in `sites-available`, then enable it with a symbolic link in `sites-enabled`.
 
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        # WebSocket support (Nuxt/Nitro compatible)
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_cache_bypass $http_upgrade;
-
-        proxy_read_timeout 300;
-        proxy_connect_timeout 300;
-        proxy_send_timeout 300;
-    }
-}
-```
-
-For another application, use the same server-block structure but change all domain-specific values:
-- `server_name`: the domain name.
-- `proxy_pass`: the application's local address and unique port.
-- `access_log` and `error_log`: separate log file names for that domain.
-
-For example, the existing applications use `http://127.0.0.1:3000` for `bikkhato.rkshaon.info` and `http://127.0.0.1:3001` for `best-computer.rkshaon.info`. Do not create duplicate server blocks if those domains are already configured.
-
-### Enable the NGINX site
-
-Create a symbolic link from `sites-available` to `sites-enabled`:
+Example:
 
 ```bash
-sudo ln -s /etc/nginx/sites-available/aivt.rkshaon.info /etc/nginx/sites-enabled/
+sudo nano /etc/nginx/sites-available/example.com
+sudo ln -s /etc/nginx/sites-available/example.com /etc/nginx/sites-enabled/
 ```
 
-If the symbolic link already exists, do not create it again. Check the existing link instead:
+Do not create a second symbolic link if the site is already enabled. Inspect the current links first:
 
 ```bash
-ls -l /etc/nginx/sites-enabled/aivt.rkshaon.info
+ls -l /etc/nginx/sites-enabled/
 ```
 
-### Test and reload NGINX
+## Frontend and backend configurations
 
-Always validate the configuration before reloading NGINX:
+Keep frontend and backend site configurations separate. They have different deployment patterns:
+
+- **Frontend:** NGINX can serve a static build from a directory, or reverse-proxy to a Node.js SSR process.
+- **Backend:** NGINX generally reverse-proxies API requests to a private backend process such as Gunicorn or Uvicorn.
+
+See the dedicated guides for complete examples:
+
+- [NGINX configuration for frontend applications](./nginx-frontend.md)
+- [NGINX configuration for backend APIs](./nginx-backend.md)
+
+## Validate and reload NGINX
+
+After creating or editing a site configuration, test the complete NGINX configuration:
+
+```bash
+sudo nginx -t
+```
+
+Only reload after the test succeeds:
+
+```bash
+sudo systemctl reload nginx
+```
+
+A reload applies configuration changes without unnecessarily stopping the service. If the test fails, fix the reported issue before reloading.
+
+Useful service commands:
+
+```bash
+sudo systemctl status nginx
+sudo systemctl restart nginx
+sudo systemctl reload nginx
+sudo journalctl -u nginx -n 100 --no-pager
+```
+
+Use restart only when needed; a reload is generally preferable for applying valid configuration changes.
+
+## Inspect logs
+
+The default log files are:
+
+```text
+/var/log/nginx/access.log
+/var/log/nginx/error.log
+```
+
+Follow the error log while testing a site:
+
+```bash
+sudo tail -f /var/log/nginx/error.log
+```
+
+You can also configure separate access and error log files for each site, as shown in the frontend and backend guides.
+
+## Enable HTTPS with Certbot
+
+For a domain that already resolves to the VPS and is reachable over HTTP, Certbot can obtain a certificate and update the NGINX configuration.
+
+Install Certbot and the NGINX plugin if they are not already installed. On Ubuntu packages:
+
+```bash
+sudo apt update
+sudo apt install -y certbot python3-certbot-nginx
+```
+
+Request a certificate for the domain:
+
+```bash
+sudo certbot --nginx -d example.com
+```
+
+Add additional `-d` arguments for other hostnames that should be covered by the same certificate. Follow the prompts, then validate the configuration:
 
 ```bash
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-If the configuration test fails, fix the reported error before reloading. A reload applies the new configuration without unnecessarily stopping NGINX.
-
-### Verify the domain over HTTP
-
-After DNS has propagated and the application is running, test the domain:
+Verify HTTPS:
 
 ```bash
-curl -I http://aivt.rkshaon.info
+curl -I https://example.com
 ```
 
-You can also open `http://aivt.rkshaon.info` in a browser. If the request fails, inspect the NGINX logs and application service logs:
-
-```bash
-sudo tail -f /var/log/nginx/aivt.error.log
-sudo tail -f /var/log/nginx/aivt.access.log
-```
-
-### Enable HTTPS with Certbot
-
-Only proceed after the domain resolves to the VPS and the HTTP site is reachable from the internet. Certbot's NGINX plugin obtains the certificate and updates the NGINX server block with the required SSL configuration.
-
-For the AIVT domain, run:
-
-```bash
-sudo certbot --nginx -d aivt.rkshaon.info
-```
-
-Certbot-generated SSL directives are intentionally not included in the example configuration above because Certbot adds and maintains them. Follow the Certbot prompts, then validate and reload NGINX:
-
-```bash
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-Verify HTTPS in a browser or with:
-
-```bash
-curl -I https://aivt.rkshaon.info
-```
-
-Check that certificate renewal is configured:
+Test certificate renewal:
 
 ```bash
 sudo certbot renew --dry-run
 ```
 
-## Uninstall `nginx` (on Ubuntu)
-To uninstall execute the command below:
-```
-sudo apt remove nginx
+Certbot's NGINX plugin manages the certificate-related server directives. Avoid manually copying certificate paths or SSL directives from another server without checking the certificate and Certbot configuration on this host.
+
+## Uninstall NGINX on Ubuntu
+
+Remove the packages but retain configuration files:
+
+```bash
+sudo apt remove nginx nginx-common
 ```
 
-To removes all but config files execute the command below:
-```
-sudo apt-get remove nginx nginx-common
-```
-To removes everything execute the command below:
-```
-sudo apt-get purge nginx nginx-common
+Remove packages and configuration files:
+
+```bash
+sudo apt purge nginx nginx-common
 ```
 
-#### References
-- [askubuntu.com](https://askubuntu.com/questions/235347/what-is-the-best-way-to-uninstall-nginx)
+Review the impact before uninstalling NGINX if other websites or applications on the server depend on it.
+
+## References
+
+- [NGINX documentation](https://nginx.org/en/docs/)
+- [Ubuntu Server documentation](https://ubuntu.com/server/docs)
+- [Certbot instructions](https://certbot.eff.org/instructions)
